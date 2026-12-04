@@ -20,6 +20,7 @@ export type ActivityAction =
   | 'category.updated'
   | 'category.deleted'
   | 'tag.created'
+  | 'tag.updated'
   | 'tag.deleted'
   | 'backup.created'
   | 'backup.restored';
