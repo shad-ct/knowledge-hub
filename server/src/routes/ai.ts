@@ -129,12 +129,27 @@ function normalizeTagsInput(tags: unknown): string[] {
   return [];
 }
 
+/** Extract a displayable URL or citation from string or structured MCP input. */
+function normalizeReferenceItem(value: unknown): string {
+  if (typeof value === 'string') return value.trim();
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return '';
+
+  const item = value as Record<string, unknown>;
+  for (const key of ['url', 'href', 'uri', 'citation', 'text', 'title', 'label']) {
+    const candidate = item[key];
+    if (typeof candidate === 'string' && candidate.trim()) return candidate.trim();
+  }
+  return '';
+}
+
 /**
- * Normalizes references from array or newline/comma string.
+ * Normalizes references from an array of strings/objects or newline-separated
+ * text. Unknown object shapes are omitted rather than persisted as
+ * "[object Object]".
  */
 function normalizeReferencesInput(references: unknown): string[] {
   if (Array.isArray(references)) {
-    return references.map((r) => String(r).trim()).filter(Boolean);
+    return references.map(normalizeReferenceItem).filter(Boolean);
   }
   if (typeof references === 'string') {
     return references
@@ -143,6 +158,19 @@ function normalizeReferencesInput(references: unknown): string[] {
       .filter(Boolean);
   }
   return [];
+}
+
+/** Normalize optional URL-like fields without making outbound requests. */
+function normalizeUrlInput(value: unknown): string | undefined {
+  if (typeof value === 'string') return value.trim() || undefined;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+
+  const item = value as Record<string, unknown>;
+  for (const key of ['url', 'href', 'uri']) {
+    const candidate = item[key];
+    if (typeof candidate === 'string' && candidate.trim()) return candidate.trim();
+  }
+  return undefined;
 }
 
 function normalizePublishedAt(value: unknown, status: string): Date | undefined {
@@ -207,8 +235,8 @@ async function publishSingleArticle(rawItem: Record<string, any>, req: Request) 
   const tagIds = await resolveOrCreateTags(rawTags);
 
   const references = normalizeReferencesInput(rawItem.references);
-  const sourceUrl = rawItem.sourceUrl ? String(rawItem.sourceUrl).trim() : undefined;
-  const featuredImage = rawItem.featuredImage ? String(rawItem.featuredImage).trim() : undefined;
+  const sourceUrl = normalizeUrlInput(rawItem.sourceUrl);
+  const featuredImage = normalizeUrlInput(rawItem.featuredImage);
 
   const baseSlug = generateSlug(title);
   const readingTime = calculateReadingTime(content);
