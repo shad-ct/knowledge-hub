@@ -124,7 +124,8 @@ if (fs.existsSync(path.join(clientDist, 'index.html')) || NODE_ENV === 'producti
   app.use(express.static(clientDist));
   app.get('*', (req, res, next) => {
     if (
-      req.path.startsWith('/api') ||
+      req.path === '/api' ||
+      req.path.startsWith('/api/') ||
       req.path.startsWith('/ai') ||
       req.path.startsWith('/mcp') ||
       req.path === '/health'
