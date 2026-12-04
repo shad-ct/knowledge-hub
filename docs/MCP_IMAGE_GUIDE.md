@@ -142,7 +142,7 @@ When publishing a series or cluster of articles at once, pass `featuredImage` in
 If interacting directly via HTTP rather than the MCP client:
 
 ```http
-POST https://knowledge-hub-production-b1d6.up.railway.app/api/v1/ai/publish
+POST https://adel.tharavad.xyz/api/v1/ai/publish
 Content-Type: application/json
 ```
 

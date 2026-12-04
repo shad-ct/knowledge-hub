@@ -8,12 +8,23 @@ correctly instead of publishing them blank.
 There are **two** ways to talk to Knowledge Hub over MCP. Almost everyone
 wants the first one.
 
+## Current production instance
+
+- Web app: <https://adel.tharavad.xyz/>
+- Remote MCP endpoint: <https://adel.tharavad.xyz/mcp>
+- REST API base: <https://adel.tharavad.xyz/api/v1>
+- Health check: <https://adel.tharavad.xyz/health>
+
+The production frontend and API share this host. Its data is stored in
+MongoDB Atlas. Do not put database credentials or other secrets in this
+guide or in agent prompts.
+
 | | Remote (HTTP) | Local (stdio) |
 |---|---|---|
 | Works with | Gemini, Claude.ai custom connectors, any "paste a URL" MCP client | Claude Desktop, Cursor, other clients that *run* a local process |
 | You need to run anything yourself | No | Yes — Node.js installed locally |
 | Setup | Paste a URL | Add a JSON block to a config file |
-| Endpoint | `POST https://<your-deployment-domain>/mcp` | `node knowledge-hub-mcp.js` (repo root) |
+| Endpoint | `POST https://adel.tharavad.xyz/mcp` | `node knowledge-hub-mcp.js` (repo root) |
 
 Both expose the **same tools** and talk to the same Knowledge Hub data.
 This guide focuses on the remote one since that's what Gemini needs; the
@@ -29,12 +40,10 @@ Gemini's "Connect to MCP server" dialog (Settings → Connected apps → Custom
 connections) asks for exactly one thing: an **MCP server URL**. Use:
 
 ```
-https://<your-deployment-domain>/mcp
+https://adel.tharavad.xyz/mcp
 ```
 
-Replace `<your-deployment-domain>` with wherever your Knowledge Hub backend
-is actually deployed (e.g. your Railway domain). Locally, that's
-`http://localhost:3001/mcp`.
+For local development, the MCP endpoint is `http://localhost:3001/mcp`.
 
 Steps:
 
@@ -220,7 +229,7 @@ a different transport.
       "command": "node",
       "args": ["/absolute/path/to/knowledge-hub/knowledge-hub-mcp.js"],
       "env": {
-        "KNOWLEDGE_HUB_URL": "https://<your-deployment-domain>",
+        "KNOWLEDGE_HUB_URL": "https://adel.tharavad.xyz",
         "KNOWLEDGE_HUB_API_KEY": ""
       }
     }
