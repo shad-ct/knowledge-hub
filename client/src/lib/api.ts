@@ -121,11 +121,33 @@ export const tagsApi = {
 
   get: (name: string) =>
     client.get<ApiResponse<{ tag: Tag; articles: Article[] }>>(`/tags/${name}`).then((r) => r.data),
+
+  create: (name: string) =>
+    client.post<ApiResponse<Tag>>('/tags', { name }).then((r) => r.data),
+
+  update: (id: string, displayName: string) =>
+    client.patch<ApiResponse<Tag>>(`/tags/${id}`, { displayName }).then((r) => r.data),
+
+  delete: (id: string) =>
+    client.delete<ApiResponse<null>>(`/tags/${id}`).then((r) => r.data),
 };
 
 // ─── Library ──────────────────────────────────────────────────────────────────
+// `list` now forwards category/topic/tag/isRead to the server so filtering
+// applies to the whole bookmarked set, not just whatever page happened to
+// be fetched (see server/src/routes/library.ts for the corresponding fix).
 export const libraryApi = {
-  list: (params?: { page?: number; limit?: number; search?: string; sortBy?: string }) =>
+  list: (params?: {
+    page?: number;
+    limit?: number;
+    search?: string;
+    sortBy?: string;
+    sortOrder?: 'asc' | 'desc';
+    category?: string;
+    topic?: string;
+    tag?: string;
+    isRead?: boolean;
+  }) =>
     client.get<PaginatedResponse<Article>>('/library', { params }).then((r) => r.data),
 
   add: (articleId: string) =>

@@ -1,14 +1,15 @@
 import { Router, Request, Response } from 'express';
-import { z } from 'zod';
 import { Article } from '../models/Article.js';
-import { Topic } from '../models/Topic.js';
+import { Topic, ITopic } from '../models/Topic.js';
 import { Category } from '../models/Category.js';
+import { Tag } from '../models/Tag.js';
 import { asyncHandler, createError } from '../middleware/errorHandler.js';
 import { apiKeyMiddleware } from '../middleware/apiKey.js';
 import { generateSlug, ensureUniqueSlug } from '../utils/slug.js';
 import { calculateReadingTime } from '../utils/readingTime.js';
 import { logActivity } from '../utils/activityLogger.js';
 import { resolveOrCreateTags } from '../utils/tagResolver.js';
+import { suggestTagsFromText } from '../utils/tagSuggester.js';
 import { renderPublishUiHtml } from '../views/publishUi.js';
 import { Types } from 'mongoose';
 import slugify from 'slugify';
@@ -18,6 +19,11 @@ const router = Router();
 const PRODUCTION_DOMAIN =
   process.env.PUBLIC_DOMAIN ||
   'https://knowledge-hub-production-b1d6.up.railway.app';
+
+// Fallback category used whenever a publisher (human or AI agent) omits one.
+// Writing to "Uncategorized" instead of leaving categoryId null keeps the
+// Library/Articles category filters usable for every article.
+const DEFAULT_CATEGORY_NAME = 'Uncategorized';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -29,9 +35,11 @@ function getFullUrl(req: Request, path: string): string {
 }
 
 /**
- * Auto-resolves or creates a Topic in MongoDB.
+ * Auto-resolves or creates a Topic in MongoDB. Returns the full document
+ * (not just the id) so callers can read its keywords/suggestedTags for
+ * tag-suggestion purposes.
  */
-async function resolveOrCreateTopic(topicName?: string): Promise<Types.ObjectId | null> {
+async function resolveOrCreateTopicDoc(topicName?: string): Promise<ITopic | null> {
   if (!topicName || typeof topicName !== 'string' || !topicName.trim()) {
     return null;
   }
@@ -66,17 +74,16 @@ async function resolveOrCreateTopic(topicName?: string): Promise<Types.ObjectId 
     });
   }
 
-  return topic._id as Types.ObjectId;
+  return topic;
 }
 
 /**
- * Auto-resolves or creates a Category in MongoDB.
+ * Auto-resolves or creates a Category in MongoDB. When `categoryName` is
+ * empty, resolves/creates the shared "Uncategorized" fallback category so
+ * every article always has a category to filter and browse by.
  */
 async function resolveOrCreateCategory(categoryName?: string): Promise<Types.ObjectId | null> {
-  if (!categoryName || typeof categoryName !== 'string' || !categoryName.trim()) {
-    return null;
-  }
-  const cleanName = categoryName.trim();
+  const cleanName = (categoryName && categoryName.trim()) || DEFAULT_CATEGORY_NAME;
   const slug = slugify(cleanName, { lower: true, strict: true }) || 'general';
 
   let category = await Category.findOne({
@@ -90,8 +97,11 @@ async function resolveOrCreateCategory(categoryName?: string): Promise<Types.Obj
     category = await Category.create({
       name: cleanName,
       slug,
-      description: `Articles and research related to ${cleanName}.`,
-      color: '#6366f1',
+      description:
+        cleanName === DEFAULT_CATEGORY_NAME
+          ? 'Articles published without a specific category.'
+          : `Articles and research related to ${cleanName}.`,
+      color: cleanName === DEFAULT_CATEGORY_NAME ? '#94a3b8' : '#6366f1',
     });
 
     await logActivity({
@@ -148,7 +158,9 @@ function normalizePublishedAt(value: unknown, status: string): Date | undefined 
 
 /**
  * Core article publish/upsert engine.
- * Handles auto-resolution, tag creation, idempotency, and activity logging.
+ * Handles auto-resolution of topic/category, tag resolution with a
+ * real-keyword fallback when no tags are supplied, idempotency, and
+ * activity logging.
  */
 async function publishSingleArticle(rawItem: Record<string, any>, req: Request) {
   const title = (rawItem.title || '').trim();
@@ -164,14 +176,36 @@ async function publishSingleArticle(rawItem: Record<string, any>, req: Request) 
   const publishedAt = normalizePublishedAt(rawItem.publishedAt, status);
   const allowDuplicate = Boolean(rawItem.allowDuplicate);
 
-  // Auto-resolve topic & category
-  const topicId = await resolveOrCreateTopic(rawItem.topic);
+  // Auto-resolve topic (full doc, so we can read its keywords/suggestedTags)
+  // and category (always resolves to something — never left blank).
+  const topicDoc = await resolveOrCreateTopicDoc(rawItem.topic);
+  const topicId = topicDoc ? (topicDoc._id as Types.ObjectId) : null;
   const categoryId = await resolveOrCreateCategory(rawItem.category);
   const topicIds = topicId ? [topicId] : [];
 
-  // Auto-resolve tags & references
-  const rawTags = normalizeTagsInput(rawItem.tags);
+  // Resolve category name for tag suggestion / response payload.
+  const categoryDoc = await Category.findById(categoryId).select('name').lean();
+
+  // Resolve tags. If the caller (human or AI agent) supplied none, derive
+  // real, relevant tags from the article's own title/description/content
+  // and from the topic's curated keywords/suggestedTags instead of
+  // publishing an untagged article.
+  let rawTags = normalizeTagsInput(rawItem.tags);
+  let tagsWereAutoSuggested = false;
+  if (rawTags.length === 0) {
+    rawTags = suggestTagsFromText({
+      title,
+      description,
+      content,
+      topicName: topicDoc?.name,
+      categoryName: categoryDoc?.name,
+      topicKeywords: topicDoc?.keywords,
+      topicSuggestedTags: topicDoc?.suggestedTags,
+    });
+    tagsWereAutoSuggested = rawTags.length > 0;
+  }
   const tagIds = await resolveOrCreateTags(rawTags);
+
   const references = normalizeReferencesInput(rawItem.references);
   const sourceUrl = rawItem.sourceUrl ? String(rawItem.sourceUrl).trim() : undefined;
   const featuredImage = rawItem.featuredImage ? String(rawItem.featuredImage).trim() : undefined;
@@ -217,8 +251,9 @@ async function publishSingleArticle(rawItem: Record<string, any>, req: Request) 
       actor: author,
       metadata: {
         topic: rawItem.topic,
-        category: rawItem.category,
+        category: categoryDoc?.name,
         tags: rawTags,
+        tagsWereAutoSuggested,
         contentType,
         isIdempotentUpdate: true,
       },
@@ -252,8 +287,9 @@ async function publishSingleArticle(rawItem: Record<string, any>, req: Request) 
       actor: author,
       metadata: {
         topic: rawItem.topic,
-        category: rawItem.category,
+        category: categoryDoc?.name,
         tags: rawTags,
+        tagsWereAutoSuggested,
         contentType,
       },
     });
@@ -271,6 +307,9 @@ async function publishSingleArticle(rawItem: Record<string, any>, req: Request) 
     fullUrl: fullArticleUrl,
     apiUrl: fullApiUrl,
     isUpdate,
+    appliedCategory: categoryDoc?.name || DEFAULT_CATEGORY_NAME,
+    appliedTags: rawTags,
+    tagsWereAutoSuggested,
   };
 }
 
@@ -302,8 +341,10 @@ router.get(
       data: {
         platform: 'Knowledge Hub',
         description: 'An AI-powered knowledge repository. External AI agents can publish articles with zero authentication.',
+        mcpEndpoint: getFullUrl(req, '/mcp'),
         publishEndpoint: '/api/v1/ai/publish',
         batchPublishEndpoint: '/api/v1/ai/publish/batch',
+        taxonomyEndpoint: '/api/v1/ai/taxonomy',
         publishUiUrl: getFullUrl(req, '/ai/publish-ui'),
         totalArticles,
         activeTopics: activeTopics.map((t) => ({
@@ -324,6 +365,41 @@ router.get(
           'article', 'research-note', 'observation', 'tutorial',
           'explanation', 'experiment', 'reference', 'other',
         ],
+      },
+    });
+  })
+);
+
+// GET /ai/taxonomy — Existing categories, topics (with keywords/suggestedTags)
+// and tags. AI agents and the MCP server's kh_get_taxonomy tool call this
+// BEFORE publishing so they reuse real, existing tags/categories instead of
+// inventing new ones or leaving them blank.
+router.get(
+  '/taxonomy',
+  asyncHandler(async (_req: Request, res: Response) => {
+    const [categories, topics, tags] = await Promise.all([
+      Category.find().sort({ name: 1 }).select('name slug description').lean(),
+      Topic.find({ status: 'active' })
+        .sort({ priority: -1, name: 1 })
+        .select('name slug description keywords suggestedTags priority')
+        .lean(),
+      Tag.find().sort({ name: 1 }).select('name displayName').lean(),
+    ]);
+
+    res.json({
+      success: true,
+      data: {
+        guidance:
+          'Always prefer an existing category/topic/tag name from this list over inventing a new one, unless the article genuinely introduces a new subject area. When publishing, pass the category and at least 2-5 relevant tags that describe what the article is actually about.',
+        categories: categories.map((c) => ({ name: c.name, slug: c.slug, description: c.description })),
+        topics: topics.map((t) => ({
+          name: t.name,
+          slug: t.slug,
+          description: t.description,
+          keywords: t.keywords,
+          suggestedTags: t.suggestedTags,
+        })),
+        tags: tags.map((t) => ({ name: t.name, displayName: t.displayName })),
       },
     });
   })

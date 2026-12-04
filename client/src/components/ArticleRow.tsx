@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { articlesApi, libraryApi } from '../lib/api';
 import { cn, formatReadingTime, formatRelativeDate, truncate } from '../lib/utils';
-import type { Article } from '../types';
+import type { Article, Category, Tag, Topic } from '../types';
 
 interface ArticleRowProps {
   article: Article;
@@ -30,6 +30,14 @@ export default function ArticleRow({ article, isBookmarked = Boolean(article.boo
     onError: () => toast.error('Could not update bookmark'),
   });
 
+  // categoryId/topicIds/tagIds arrive populated as full objects from the API
+  // (not bare ids), so we can render them directly without a lookup.
+  const category = article.categoryId as Category | null;
+  const topics = (article.topicIds as Topic[]) || [];
+  const tags = (article.tagIds as Tag[]) || [];
+  const visibleTags = tags.slice(0, 3);
+  const extraTagCount = Math.max(0, tags.length - visibleTags.length);
+
   return (
     <div className="group relative flex min-h-20 items-start gap-3 border-b border-border px-2 py-4 transition-colors hover:bg-surface">
       <span className="mt-2 flex w-2 flex-shrink-0 justify-center" aria-hidden="true">
@@ -46,6 +54,46 @@ export default function ArticleRow({ article, isBookmarked = Boolean(article.boo
               {article.title}
             </h3>
             <p className="mt-1 truncate text-sm text-muted-foreground">{truncate(article.description, 140)}</p>
+
+            {/* Category + topic + tag chips — makes it immediately visible
+                whether an article (including one published by an AI agent
+                via the MCP server) actually landed with real taxonomy
+                attached, instead of this information being invisible. */}
+            {(category || topics.length > 0 || tags.length > 0) && (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                {category && (
+                  <span
+                    className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium"
+                    style={{
+                      backgroundColor: `${category.color || '#6366f1'}1a`,
+                      color: category.color || '#6366f1',
+                    }}
+                  >
+                    {category.name}
+                  </span>
+                )}
+                {topics.slice(0, 1).map((t) => (
+                  <span
+                    key={t._id}
+                    className="inline-flex items-center rounded-full bg-accent px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+                  >
+                    {t.name}
+                  </span>
+                ))}
+                {visibleTags.map((tag) => (
+                  <span
+                    key={tag._id}
+                    className="inline-flex items-center rounded-full border border-border px-2 py-0.5 text-[11px] text-text-faint"
+                  >
+                    #{tag.displayName || tag.name}
+                  </span>
+                ))}
+                {extraTagCount > 0 && (
+                  <span className="text-[11px] text-text-faint">+{extraTagCount} more</span>
+                )}
+              </div>
+            )}
+
             <p className="mt-2 text-xs text-text-faint">
               {article.author} <span aria-hidden="true">·</span> {formatRelativeDate(article.publishedAt || article.createdAt)}
             </p>
