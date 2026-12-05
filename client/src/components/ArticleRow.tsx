@@ -39,13 +39,13 @@ export default function ArticleRow({ article, isBookmarked = Boolean(article.boo
   const extraTagCount = Math.max(0, tags.length - visibleTags.length);
 
   return (
-    <div className="group relative flex min-h-20 items-start gap-3 border-b border-border px-2 py-4 transition-colors hover:bg-surface">
+    <div className="group relative flex min-h-20 items-start gap-2 border-b border-border px-1 py-4 pb-12 transition-colors hover:bg-surface sm:gap-3 sm:px-2 md:pb-4">
       <span className="mt-2 flex w-2 flex-shrink-0 justify-center" aria-hidden="true">
         {!article.isRead && <span className="unread-dot" />}
       </span>
       {!article.isRead && <span className="sr-only">Unread</span>}
       <Link to={`/articles/${article._id}`} className="min-w-0 flex-1 focus-visible:outline-none">
-        <div className="flex items-start gap-3">
+        <div className="flex items-start gap-2 md:gap-3 md:pr-10">
           <div className="min-w-0 flex-1">
             <h3 className={cn(
               'text-[17px] font-semibold leading-[1.35] tracking-[-0.01em] transition-colors',
@@ -103,12 +103,12 @@ export default function ArticleRow({ article, isBookmarked = Boolean(article.boo
           </span>
         </div>
       </Link>
-      <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+      <div className="absolute bottom-1 right-1 z-10 flex items-center gap-1 rounded-md bg-background/95 px-1 shadow-sm lg:bottom-auto lg:right-2 lg:top-1/2 lg:-translate-y-1/2 lg:bg-transparent lg:px-0 lg:opacity-0 lg:shadow-none lg:transition-opacity lg:group-hover:opacity-100 lg:group-focus-within:opacity-100">
         <button
           type="button"
           aria-label={article.isRead ? 'Mark unread' : 'Mark read'}
           onClick={() => readMutation.mutate(!article.isRead)}
-          className="icon-button"
+          className="icon-button min-h-10 min-w-10"
         >
           <Check className="h-4 w-4" />
         </button>
@@ -116,7 +116,7 @@ export default function ArticleRow({ article, isBookmarked = Boolean(article.boo
           type="button"
           aria-label={isBookmarked ? 'Remove bookmark' : 'Bookmark article'}
           onClick={() => bookmarkMutation.mutate(!isBookmarked)}
-          className={cn('icon-button', isBookmarked && 'text-primary')}
+          className={cn('icon-button min-h-10 min-w-10', isBookmarked && 'text-primary')}
         >
           {isBookmarked ? <BookmarkCheck className="h-4 w-4" /> : <Bookmark className="h-4 w-4" />}
         </button>

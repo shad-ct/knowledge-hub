@@ -22,6 +22,7 @@ import tagRoutes from './routes/tags.js';
 import libraryRoutes from './routes/library.js';
 import activityRoutes from './routes/activity.js';
 import aiRoutes from './routes/ai.js';
+import syncRoutes from './routes/sync.js';
 import { createMcpRouter } from './mcp/mcpServer.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -97,6 +98,7 @@ app.use('/api/v1/tags', tagRoutes);
 app.use('/api/v1/library', libraryRoutes);
 app.use('/api/v1/activity', activityRoutes);
 app.use('/api/v1/ai', aiRoutes);
+app.use('/api/v1/sync', syncRoutes);
 
 // ─── OpenAPI 3.0 Documentation & Swagger UI ────────────────────────────────────
 app.get('/api/docs.json', (_req, res) => {

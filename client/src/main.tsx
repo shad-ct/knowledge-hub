@@ -6,6 +6,7 @@ import { Toaster } from 'sonner';
 import App from './App';
 import { ThemeProvider } from './lib/theme';
 import './index.css';
+import OfflineSync from './components/OfflineSync';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -23,6 +24,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
       <QueryClientProvider client={queryClient}>
         <ThemeProvider>
           <App />
+          <OfflineSync />
           <Toaster
             position="bottom-right"
             theme="dark"

@@ -1,27 +1,16 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   FileText,
   BookOpen,
   CheckCircle2,
   Layers,
-  FolderOpen,
-  Users,
-  ArrowRight,
-  TrendingUp,
-  Clock,
-  RefreshCw,
-  Activity,
   ChevronRight,
+  Flame,
 } from 'lucide-react';
-import { articlesApi, topicsApi, activityApi } from '../lib/api';
-import ArticleCard from '../components/ArticleCard';
-import {
-  formatRelativeDate,
-  activityActionLabel,
-  cn,
-} from '../lib/utils';
-import type { DashboardStats, Topic, ActivityLog } from '../types';
+import { articlesApi, activityApi } from '../lib/api';
+import { cn } from '../lib/utils';
+import type { DashboardStats, ActivityLog } from '../types';
 
 // ─── Skeleton helpers ──────────────────────────────────────────────────────────
 function StatCardSkeleton() {
@@ -33,52 +22,6 @@ function StatCardSkeleton() {
       </div>
       <div className="w-12 h-7 rounded bg-muted mb-1" />
       <div className="w-24 h-3 rounded bg-muted" />
-    </div>
-  );
-}
-
-function ArticleRowSkeleton() {
-  return (
-    <div className="bg-card border border-border rounded-lg px-4 py-3 flex items-start gap-4 animate-pulse">
-      <div className="w-2 h-2 rounded-full bg-muted mt-1.5 flex-shrink-0" />
-      <div className="flex-1 min-w-0 space-y-2">
-        <div className="flex gap-2">
-          <div className="w-16 h-4 rounded bg-muted" />
-          <div className="w-20 h-4 rounded bg-muted" />
-        </div>
-        <div className="w-3/4 h-4 rounded bg-muted" />
-        <div className="w-1/2 h-3 rounded bg-muted" />
-        <div className="flex gap-3">
-          <div className="w-16 h-3 rounded bg-muted" />
-          <div className="w-12 h-3 rounded bg-muted" />
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function TopicRowSkeleton() {
-  return (
-    <div className="flex items-center gap-3 py-2.5 border-b border-border last:border-0 animate-pulse">
-      <div className="w-8 h-8 rounded-md bg-muted flex-shrink-0" />
-      <div className="flex-1 space-y-1.5">
-        <div className="w-32 h-3.5 rounded bg-muted" />
-        <div className="w-48 h-3 rounded bg-muted" />
-      </div>
-      <div className="w-12 h-5 rounded bg-muted" />
-    </div>
-  );
-}
-
-function ActivityRowSkeleton() {
-  return (
-    <div className="flex items-start gap-3 py-2.5 border-b border-border last:border-0 animate-pulse">
-      <div className="w-7 h-7 rounded-full bg-muted flex-shrink-0" />
-      <div className="flex-1 space-y-1.5">
-        <div className="w-48 h-3.5 rounded bg-muted" />
-        <div className="w-32 h-3 rounded bg-muted" />
-      </div>
-      <div className="w-16 h-3 rounded bg-muted" />
     </div>
   );
 }
@@ -117,64 +60,129 @@ function StatCard({ label, value, icon, to, accent = 'text-primary', description
   );
 }
 
-// ─── Activity icon helper ─────────────────────────────────────────────────────
-function activityIcon(action: string) {
-  if (action.includes('created')) return '✦';
-  if (action.includes('updated')) return '✎';
-  if (action.includes('deleted') || action.includes('permanently')) return '✕';
-  if (action.includes('read')) return '◎';
-  if (action.includes('bookmark')) return '⊹';
-  if (action.includes('published')) return '⚡';
-  if (action.includes('restored')) return '↩';
-  if (action.includes('backup')) return '◈';
-  return '·';
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function localDateKey(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
-function activityIconColor(action: string) {
-  if (action.includes('created') || action.includes('published')) return 'text-green-400 bg-green-500/10';
-  if (action.includes('updated')) return 'text-blue-400 bg-blue-500/10';
-  if (action.includes('deleted') || action.includes('permanently')) return 'text-red-400 bg-red-500/10';
-  if (action.includes('bookmark')) return 'text-yellow-400 bg-yellow-500/10';
-  if (action.includes('restored')) return 'text-orange-400 bg-orange-500/10';
-  return 'text-muted-foreground bg-muted';
+function dateAtLocalNoon(dateKey: string) {
+  return new Date(`${dateKey}T12:00:00`);
 }
 
-// ─── Priority badge ───────────────────────────────────────────────────────────
-const priorityBadge: Record<string, string> = {
-  critical: 'bg-red-500/10 text-red-400 border-red-500/20',
-  high: 'bg-orange-500/10 text-orange-400 border-orange-500/20',
-  medium: 'bg-blue-500/10 text-blue-400 border-blue-500/20',
-  low: 'bg-muted text-muted-foreground border-border',
-};
+function ReadingActivity({ logs, loading }: { logs: ActivityLog[]; loading: boolean }) {
+  const today = new Date();
+  const todayKey = localDateKey(today);
+  const counts = new Map<string, number>();
+  for (const log of logs) {
+    const key = localDateKey(new Date(log.timestamp));
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
 
-// ─── Section Header ───────────────────────────────────────────────────────────
-function SectionHeader({
-  title,
-  icon,
-  to,
-  linkLabel = 'View all',
-}: {
-  title: string;
-  icon: React.ReactNode;
-  to?: string;
-  linkLabel?: string;
-}) {
+  let streak = 0;
+  const yesterday = new Date(today.getTime() - DAY_MS);
+  let cursor = counts.has(todayKey) ? today : yesterday;
+  while (counts.has(localDateKey(cursor))) {
+    streak += 1;
+    cursor = new Date(cursor.getTime() - DAY_MS);
+  }
+
+  let bestStreak = 0;
+  let runningStreak = 0;
+  let previousDay = -1;
+  const sortedDays = [...counts.keys()].sort();
+  for (const key of sortedDays) {
+    const day = dateAtLocalNoon(key).getTime();
+    runningStreak = previousDay >= 0 && day - previousDay === DAY_MS ? runningStreak + 1 : 1;
+    bestStreak = Math.max(bestStreak, runningStreak);
+    previousDay = day;
+  }
+
+  const yearCounts = [...counts].filter(([key]) => dateAtLocalNoon(key).getFullYear() === today.getFullYear());
+  const weekdayCounts = Array.from({ length: 7 }, () => 0);
+  for (const [key, count] of yearCounts) weekdayCounts[dateAtLocalNoon(key).getDay()] += count;
+  const mostActiveWeekday = weekdayCounts.indexOf(Math.max(...weekdayCounts));
+  const mostActiveCount = weekdayCounts[mostActiveWeekday];
+  const activityTotal = yearCounts.reduce((sum, [, count]) => sum + count, 0);
+
+  const gridEnd = new Date(today.getTime());
+  gridEnd.setHours(12, 0, 0, 0);
+  const daysSinceJanuaryFirst = Math.floor((gridEnd.getTime() - new Date(gridEnd.getFullYear(), 0, 1, 12).getTime()) / DAY_MS);
+  const daysToSunday = new Date(gridEnd.getFullYear(), 0, 1, 12).getDay();
+  const gridStart = new Date(gridEnd.getTime() - (daysSinceJanuaryFirst + daysToSunday) * DAY_MS);
+  const cells = Array.from({ length: Math.ceil((gridEnd.getTime() - gridStart.getTime()) / DAY_MS) + 1 }, (_, index) => {
+    const date = new Date(gridStart.getTime() + index * DAY_MS);
+    const key = localDateKey(date);
+    const count = counts.get(key) ?? 0;
+    const level = count === 0 ? 0 : count === 1 ? 1 : count <= 3 ? 2 : count <= 6 ? 3 : 4;
+    return { date, key, count, level };
+  });
+  const weeks: typeof cells[] = [];
+  for (let index = 0; index < cells.length; index += 7) weeks.push(cells.slice(index, index + 7));
+  const monthPositions = Array.from({ length: 12 }, (_, month) => {
+    const first = new Date(today.getFullYear(), month, 1, 12);
+    const weekIndex = Math.floor((first.getTime() - gridStart.getTime()) / DAY_MS / 7);
+    return { label: first.toLocaleDateString(undefined, { month: 'short' }), weekIndex };
+  });
+
   return (
-    <div className="flex items-center justify-between mb-4">
-      <div className="flex items-center gap-2">
-        <span className="text-muted-foreground">{icon}</span>
-        <h2 className="text-sm font-semibold text-foreground uppercase tracking-wider">{title}</h2>
+    <section className="rounded-xl border border-border bg-card p-4 sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2">
+            <Flame className="h-5 w-5 text-orange-400" />
+            <h2 className="text-base font-semibold">Reading streak</h2>
+          </div>
+          <p className="mt-1 text-sm text-muted-foreground">Keep showing up for a little reading every day.</p>
+        </div>
+        <div className="rounded-full border border-green-500/20 bg-green-500/10 px-3 py-1 text-xs font-medium text-green-400">
+          {activityTotal} reads this year
+        </div>
       </div>
-      {to && (
-        <Link
-          to={to}
-          className="flex items-center gap-1 text-xs text-muted-foreground hover:text-primary transition-colors"
-        >
-          {linkLabel}
-          <ArrowRight className="w-3 h-3" />
-        </Link>
-      )}
-    </div>
+
+      <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <div className="rounded-lg bg-muted/50 p-3">
+          <p className="text-2xl font-bold tabular-nums">{loading ? '—' : streak} <span className="text-sm font-medium text-muted-foreground">days</span></p>
+          <p className="mt-1 text-xs text-muted-foreground">Current streak</p>
+        </div>
+        <div className="rounded-lg bg-muted/50 p-3">
+          <p className="text-2xl font-bold tabular-nums">{loading ? '—' : bestStreak} <span className="text-sm font-medium text-muted-foreground">days</span></p>
+          <p className="mt-1 text-xs text-muted-foreground">Longest streak</p>
+        </div>
+        <div className="col-span-2 rounded-lg bg-muted/50 p-3 sm:col-span-1">
+          <p className="text-lg font-bold">{loading || !mostActiveCount ? '—' : new Intl.DateTimeFormat(undefined, { weekday: 'long' }).format(dateAtLocalNoon(`2024-01-${String(mostActiveWeekday + 1).padStart(2, '0')}`))}</p>
+          <p className="mt-1 text-xs text-muted-foreground">Most active day · {loading ? '—' : mostActiveCount} reads</p>
+        </div>
+      </div>
+
+      <div className="mt-6">
+        <div className="mb-2 flex items-center justify-between">
+          <h3 className="text-sm font-medium">Reading activity</h3>
+          <span className="text-xs text-muted-foreground">{today.getFullYear()}</span>
+        </div>
+        <div className="pb-1">
+          <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${weeks.length}, minmax(0, 1fr))` }}>
+            <div className="col-start-1 row-start-1 grid text-[9px] leading-none text-muted-foreground" style={{ gridColumn: `1 / span ${weeks.length}`, gridTemplateColumns: `repeat(${weeks.length}, minmax(0, 1fr))` }}>
+              {monthPositions.map(({ label, weekIndex }, index) => <span key={label} style={{ gridColumn: `${weekIndex + 1} / span ${index < 11 ? Math.max(1, monthPositions[index + 1].weekIndex - weekIndex) : Math.max(1, weeks.length - weekIndex)}` }}>{label}</span>)}
+            </div>
+            <div className="col-start-1 row-start-2 grid gap-x-px gap-y-[3px]" style={{ gridColumn: `1 / span ${weeks.length}`, gridTemplateColumns: `repeat(${weeks.length}, minmax(0, 1fr))`, gridTemplateRows: 'repeat(7, minmax(0, 1fr))', gridAutoFlow: 'column' }}>
+              {weeks.flatMap((week, weekIndex) => Array.from({ length: 7 }, (_, dayIndex) => {
+                const cell = week[dayIndex];
+                if (!cell || cell.date > today || cell.date.getFullYear() !== today.getFullYear()) return <span key={`${weekIndex}-${dayIndex}`} />;
+                const colors = ['bg-muted', 'bg-green-900', 'bg-green-700', 'bg-green-500', 'bg-lime-400'];
+                return <span key={cell.key} title={`${cell.count} ${cell.count === 1 ? 'read' : 'reads'} on ${cell.date.toLocaleDateString()}`} aria-label={`${cell.count} reads on ${cell.date.toLocaleDateString()}`} className={cn('aspect-square w-full rounded-[2px]', colors[cell.level])} />;
+              }))}
+            </div>
+          </div>
+        </div>
+        <div className="mt-2 flex items-center justify-end gap-1.5 text-[10px] text-muted-foreground">
+          <span>Less</span>
+          {['bg-muted', 'bg-green-900', 'bg-green-700', 'bg-green-500', 'bg-lime-400'].map((color) => <span key={color} className={cn('h-2.5 w-2.5 rounded-[2px]', color)} />)}
+          <span>More</span>
+        </div>
+      </div>
+      <p className="mt-2 text-[11px] text-muted-foreground">Based on articles you marked as read. Days start at midnight in your local time.</p>
+    </section>
   );
 }
 
@@ -185,67 +193,33 @@ export default function Dashboard() {
     queryFn: () => articlesApi.getStats(),
   });
 
-  const { data: recentData, isLoading: recentLoading } = useQuery({
-    queryKey: ['articles', 'recent'],
-    queryFn: () =>
-      articlesApi.list({
-        limit: 6,
-        sortBy: 'publishedAt',
-        sortOrder: 'desc',
-        status: 'published',
-      }),
-  });
-
-  const { data: updatedData, isLoading: updatedLoading } = useQuery({
-    queryKey: ['articles', 'recently-updated'],
-    queryFn: () =>
-      articlesApi.list({
-        limit: 4,
-        sortBy: 'updatedAt',
-        sortOrder: 'desc',
-        status: 'published',
-      }),
-  });
-
-  const { data: topicsData, isLoading: topicsLoading } = useQuery({
-    queryKey: ['topics'],
-    queryFn: () => topicsApi.list(),
-  });
-
-  const { data: activityData, isLoading: activityLoading } = useQuery({
-    queryKey: ['activity'],
-    queryFn: () => activityApi.list({ limit: 8 }),
+  const { data: readingLogs = [], isLoading: readingActivityLoading } = useQuery({
+    queryKey: ['activity', 'reading-year'],
+    queryFn: async () => {
+      const dateFrom = new Date(Date.now() - 366 * DAY_MS).toISOString();
+      const firstPage = await activityApi.list({ action: 'article.read', dateFrom, limit: 200 });
+      const pages = await Promise.all(Array.from({ length: Math.max(0, firstPage.pagination.pages - 1) }, (_, index) =>
+        activityApi.list({ action: 'article.read', dateFrom, limit: 200, page: index + 2 }),
+      ));
+      return [...firstPage.data, ...pages.flatMap((page) => page.data)];
+    },
   });
 
   const stats: DashboardStats | undefined = statsData?.data;
-  const recentArticles = recentData?.data ?? [];
-  const updatedArticles = updatedData?.data ?? [];
-  const topics: Topic[] = (topicsData?.data ?? [])
-    .slice()
-    .sort((a, b) => (b.articleCount ?? 0) - (a.articleCount ?? 0))
-    .slice(0, 8);
-  const activities: ActivityLog[] = activityData?.data ?? [];
-
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-8">
-      {/* Page header */}
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Dashboard</h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          Overview of your knowledge hub
-        </p>
-      </div>
+      <ReadingActivity logs={readingLogs} loading={readingActivityLoading} />
 
       {/* ── Stats Row ──────────────────────────────────────────────────────── */}
       <section>
         {statsLoading ? (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {Array.from({ length: 6 }).map((_, i) => (
               <StatCardSkeleton key={i} />
             ))}
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <StatCard
               label="Total Articles"
               value={stats?.total}
@@ -274,229 +248,10 @@ export default function Dashboard() {
               to="/topics"
               accent="text-blue-400"
             />
-            <StatCard
-              label="Categories"
-              value={stats?.categories}
-              icon={<FolderOpen className="w-4 h-4" />}
-              to="/categories"
-              accent="text-orange-400"
-            />
-            <StatCard
-              label="Contributors"
-              value={stats?.contributors}
-              icon={<Users className="w-4 h-4" />}
-              to="/articles"
-              accent="text-purple-400"
-            />
           </div>
         )}
       </section>
 
-      {/* ── Main grid: 2/3 + 1/3 ─────────────────────────────────────────── */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left column */}
-        <div className="lg:col-span-2 space-y-6">
-          {/* Recently Published */}
-          <section>
-            <SectionHeader
-              title="Recently Published"
-              icon={<TrendingUp className="w-4 h-4" />}
-              to="/articles?sortBy=publishedAt&sortOrder=desc"
-              linkLabel="All articles"
-            />
-            {recentLoading ? (
-              <div className="space-y-2">
-                {Array.from({ length: 6 }).map((_, i) => (
-                  <ArticleRowSkeleton key={i} />
-                ))}
-              </div>
-            ) : recentArticles.length === 0 ? (
-              <div className="bg-card border border-border rounded-lg p-8 text-center">
-                <FileText className="w-8 h-8 text-muted-foreground mx-auto mb-2" />
-                <p className="text-sm text-muted-foreground">No published articles yet.</p>
-                <Link
-                  to="/articles/new"
-                  className="mt-3 inline-flex items-center gap-1 text-sm text-primary hover:underline"
-                >
-                  Create the first article
-                  <ArrowRight className="w-3 h-3" />
-                </Link>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {recentArticles.map((article) => (
-                  <ArticleCard key={article._id} article={article} viewMode="list" />
-                ))}
-              </div>
-            )}
-          </section>
-
-          {/* Recently Updated */}
-          <section>
-            <SectionHeader
-              title="Recently Updated"
-              icon={<RefreshCw className="w-4 h-4" />}
-              to="/articles?sortBy=updatedAt&sortOrder=desc"
-              linkLabel="Browse"
-            />
-            {updatedLoading ? (
-              <div className="space-y-2">
-                {Array.from({ length: 4 }).map((_, i) => (
-                  <ArticleRowSkeleton key={i} />
-                ))}
-              </div>
-            ) : updatedArticles.length === 0 ? (
-              <div className="bg-card border border-border rounded-lg p-6 text-center">
-                <p className="text-sm text-muted-foreground">No updated articles found.</p>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {updatedArticles.map((article) => (
-                  <ArticleCard key={article._id} article={article} viewMode="list" />
-                ))}
-              </div>
-            )}
-          </section>
-        </div>
-
-        {/* Right column */}
-        <div className="space-y-6">
-          {/* Topic Activity */}
-          <section>
-            <SectionHeader
-              title="Topic Activity"
-              icon={<Layers className="w-4 h-4" />}
-              to="/topics"
-              linkLabel="All topics"
-            />
-            <div className="bg-card border border-border rounded-lg divide-y divide-border">
-              {topicsLoading ? (
-                <div className="p-4 space-y-1">
-                  {Array.from({ length: 6 }).map((_, i) => (
-                    <TopicRowSkeleton key={i} />
-                  ))}
-                </div>
-              ) : topics.length === 0 ? (
-                <div className="p-6 text-center">
-                  <Layers className="w-6 h-6 text-muted-foreground mx-auto mb-2" />
-                  <p className="text-xs text-muted-foreground">No topics created yet.</p>
-                  <Link
-                    to="/topics"
-                    className="mt-2 inline-flex items-center gap-1 text-xs text-primary hover:underline"
-                  >
-                    Create topics
-                    <ArrowRight className="w-3 h-3" />
-                  </Link>
-                </div>
-              ) : (
-                topics.map((topic) => (
-                  <Link
-                    key={topic._id}
-                    to={`/topics/${topic._id}`}
-                    className="flex items-center gap-3 px-4 py-3 hover:bg-accent/40 transition-colors group"
-                  >
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-0.5">
-                        <span className="text-sm font-medium truncate group-hover:text-primary transition-colors">
-                          {topic.name}
-                        </span>
-                        <span
-                          className={cn(
-                            'text-[10px] px-1.5 py-0.5 rounded border flex-shrink-0',
-                            priorityBadge[topic.priority] ?? priorityBadge.low
-                          )}
-                        >
-                          {topic.priority}
-                        </span>
-                      </div>
-                      {topic.lastContribution && (
-                        <p className="text-xs text-muted-foreground">
-                          Updated {formatRelativeDate(topic.lastContribution)}
-                        </p>
-                      )}
-                    </div>
-                    <div className="flex-shrink-0 text-right">
-                      <span className="text-sm font-semibold tabular-nums text-primary">
-                        {topic.articleCount ?? 0}
-                      </span>
-                      <p className="text-[10px] text-muted-foreground">articles</p>
-                    </div>
-                  </Link>
-                ))
-              )}
-            </div>
-          </section>
-
-          {/* Recent Activity */}
-          <section>
-            <SectionHeader
-              title="Recent Activity"
-              icon={<Activity className="w-4 h-4" />}
-              to="/activity"
-              linkLabel="Full log"
-            />
-            <div className="bg-card border border-border rounded-lg">
-              {activityLoading ? (
-                <div className="p-4 space-y-1">
-                  {Array.from({ length: 8 }).map((_, i) => (
-                    <ActivityRowSkeleton key={i} />
-                  ))}
-                </div>
-              ) : activities.length === 0 ? (
-                <div className="p-6 text-center">
-                  <Activity className="w-6 h-6 text-muted-foreground mx-auto mb-2" />
-                  <p className="text-xs text-muted-foreground">No activity recorded yet.</p>
-                </div>
-              ) : (
-                <ul className="divide-y divide-border">
-                  {activities.map((log) => (
-                    <li key={log._id} className="flex items-start gap-3 px-4 py-3">
-                      <div
-                        className={cn(
-                          'w-6 h-6 rounded-full flex items-center justify-center text-xs flex-shrink-0 mt-0.5',
-                          activityIconColor(log.action)
-                        )}
-                      >
-                        {activityIcon(log.action)}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-xs font-medium leading-snug">
-                          {activityActionLabel[log.action] ?? log.action}
-                        </p>
-                        {log.entityTitle && (
-                          <p className="text-xs text-muted-foreground truncate mt-0.5">
-                            {log.entityId && log.entityType === 'article' ? (
-                              <Link
-                                to={`/articles/${log.entityId}`}
-                                className="hover:text-primary transition-colors"
-                              >
-                                {log.entityTitle}
-                              </Link>
-                            ) : (
-                              log.entityTitle
-                            )}
-                          </p>
-                        )}
-                        {log.actor && (
-                          <p className="text-[10px] text-muted-foreground/60 mt-0.5">
-                            by {log.actor}
-                          </p>
-                        )}
-                      </div>
-                      <div className="flex-shrink-0">
-                        <div className="flex items-center gap-1 text-[10px] text-muted-foreground">
-                          <Clock className="w-2.5 h-2.5" />
-                          <span>{formatRelativeDate(log.timestamp)}</span>
-                        </div>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </section>
-        </div>
-      </div>
     </div>
   );
 }

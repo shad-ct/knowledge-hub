@@ -1,7 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
-import { toast } from 'sonner';
 import {
   Search,
   BookmarkX,
@@ -51,7 +50,16 @@ export default function LibraryPage() {
   const [selectedTopic, setSelectedTopic] = useState(searchParams.get('topic') || '');
   const [selectedTag, setSelectedTag] = useState(searchParams.get('tag') || '');
   const [readFilter, setReadFilter] = useState<ReadFilter>((searchParams.get('isRead') as ReadFilter) || 'all');
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches
+  );
+
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 768px)');
+    const syncSidebarToViewport = () => setSidebarOpen(desktop.matches);
+    desktop.addEventListener('change', syncSidebarToViewport);
+    return () => desktop.removeEventListener('change', syncSidebarToViewport);
+  }, []);
 
   // Debounce search input
   useEffect(() => {
@@ -99,16 +107,6 @@ export default function LibraryPage() {
   const { data: topicsData } = useQuery({ queryKey: ['topics'], queryFn: () => topicsApi.list() });
   const { data: tagsData } = useQuery({ queryKey: ['tags'], queryFn: () => tagsApi.list() });
 
-  const removeMutation = useMutation({
-    mutationFn: (articleId: string) => libraryApi.remove(articleId),
-    onSuccess: () => {
-      toast.success('Removed from library');
-      queryClient.invalidateQueries({ queryKey: ['library'] });
-      queryClient.invalidateQueries({ queryKey: ['articles'] });
-    },
-    onError: () => toast.error('Failed to remove from library'),
-  });
-
   const articles = data?.data ?? [];
   const pagination = data?.pagination;
   const hasFilters = Boolean(selectedCategory || selectedTopic || selectedTag || readFilter !== 'all' || debouncedSearch);
@@ -133,17 +131,36 @@ export default function LibraryPage() {
   };
 
   return (
-    <div className="flex h-full min-h-0">
+    <div className="relative flex min-h-0 w-full min-w-0 flex-col md:h-full md:flex-row">
+      {sidebarOpen && (
+        <button
+          type="button"
+          aria-label="Close filters"
+          className="fixed inset-0 z-40 bg-black/60 md:hidden"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+
       {/* Sidebar */}
       {sidebarOpen && (
-        <aside className="w-56 flex-shrink-0 overflow-y-auto border-r border-border bg-card/50 p-4 space-y-5">
+        <aside className="fixed inset-x-3 bottom-[calc(5rem+env(safe-area-inset-bottom))] top-[calc(3.5rem+env(safe-area-inset-top))] z-50 w-auto space-y-5 overflow-y-auto rounded-lg border border-border bg-background p-4 shadow-2xl md:sticky md:top-12 md:bottom-auto md:z-auto md:max-h-[calc(100dvh-3rem)] md:w-56 md:flex-shrink-0 md:rounded-none md:border-y-0 md:border-l-0 md:border-r md:bg-card/50 md:shadow-none">
           <div className="flex items-center justify-between">
             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Filters</p>
-            {hasFilters && (
-              <button onClick={clearFilters} className="text-xs font-medium text-primary hover:underline">
-                Clear all
+            <div className="flex items-center gap-3">
+              {hasFilters && (
+                <button onClick={clearFilters} className="text-xs font-medium text-primary hover:underline">
+                  Clear all
+                </button>
+              )}
+              <button
+                type="button"
+                className="icon-button md:hidden"
+                aria-label="Close filters"
+                onClick={() => setSidebarOpen(false)}
+              >
+                <X className="h-4 w-4" />
               </button>
-            )}
+            </div>
           </div>
 
           {/* Read Status */}
@@ -273,19 +290,21 @@ export default function LibraryPage() {
       )}
 
       {/* Main content */}
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {/* Toolbar */}
-        <div className="flex flex-shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-3">
+        <div className="flex flex-shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-3 sm:px-4">
           <button
             onClick={() => setSidebarOpen((v) => !v)}
-            className={cn('icon-button', sidebarOpen && 'bg-accent')}
+            className={cn('icon-button min-h-10 rounded-md px-2', sidebarOpen && 'bg-accent')}
             aria-label="Toggle filters"
             title="Toggle filters"
+            aria-expanded={sidebarOpen}
           >
             <Filter className="h-4 w-4" />
+            <span className="text-sm md:hidden">Filters</span>
           </button>
 
-          <div className="relative min-w-[180px] flex-1">
+          <div className="relative min-w-0 flex-[1_1_100%] sm:min-w-[180px] sm:flex-1">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-text-faint" />
             <input
               type="text"
@@ -299,7 +318,7 @@ export default function LibraryPage() {
           <select
             value={sortBy}
             onChange={(e) => { setSortBy(e.target.value as SortOption); setPage(1); }}
-            className="rounded-md border border-border bg-background px-2 py-1.5 text-sm outline-none"
+            className="min-h-10 min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1.5 text-sm outline-none sm:flex-none"
           >
             <option value="bookmarkedAt">Date bookmarked</option>
             <option value="publishedAt">Date published</option>
@@ -310,14 +329,14 @@ export default function LibraryPage() {
           <div className="flex items-center overflow-hidden rounded-md border border-border">
             <button
               onClick={() => toggleViewMode('list')}
-              className={cn('p-1.5', viewMode === 'list' ? 'bg-accent' : 'hover:bg-accent/50')}
+              className={cn('min-h-10 min-w-10 p-2', viewMode === 'list' ? 'bg-accent' : 'hover:bg-accent/50')}
               aria-label="List view"
             >
               <LayoutList className="h-4 w-4" />
             </button>
             <button
               onClick={() => toggleViewMode('grid')}
-              className={cn('p-1.5', viewMode === 'grid' ? 'bg-accent' : 'hover:bg-accent/50')}
+              className={cn('min-h-10 min-w-10 p-2', viewMode === 'grid' ? 'bg-accent' : 'hover:bg-accent/50')}
               aria-label="Grid view"
             >
               <LayoutGrid className="h-4 w-4" />
@@ -325,7 +344,7 @@ export default function LibraryPage() {
           </div>
 
           {pagination && (
-            <span className="ml-auto text-sm text-muted-foreground">
+            <span className="w-full text-right text-sm text-muted-foreground sm:ml-auto sm:w-auto">
               {pagination.total} bookmark{pagination.total === 1 ? '' : 's'}
             </span>
           )}
@@ -333,7 +352,7 @@ export default function LibraryPage() {
 
         {/* Active filter chips */}
         {hasFilters && (
-          <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 border-b border-border px-3 py-2 sm:px-4">
             {debouncedSearch && (
               <FilterChip label={`Search: "${debouncedSearch}"`} onClear={() => { setSearch(''); setDebouncedSearch(''); }} />
             )}
@@ -380,18 +399,10 @@ export default function LibraryPage() {
               )}
             </div>
           ) : viewMode === 'list' ? (
-            <div className="px-2">
+            <div className="px-1 sm:px-2">
               {articles.map((article) => (
                 <div key={article._id} className="group/row relative">
                   <ArticleRow article={article} isBookmarked />
-                  <button
-                    onClick={() => removeMutation.mutate(article._id)}
-                    className="absolute right-2 top-2 rounded p-1 text-text-faint opacity-0 transition-opacity hover:bg-accent hover:text-destructive group-hover/row:opacity-0"
-                    aria-label="Remove from library"
-                    title="Remove from library"
-                  >
-                    <BookmarkX className="h-3.5 w-3.5" />
-                  </button>
                 </div>
               ))}
             </div>
@@ -408,7 +419,7 @@ export default function LibraryPage() {
 
         {/* Pagination */}
         {pagination && pagination.pages > 1 && (
-          <div className="flex flex-shrink-0 items-center justify-center gap-3 border-t border-border px-4 py-3">
+          <div className="flex flex-shrink-0 items-center justify-center gap-3 border-t border-border px-3 py-3 sm:px-4">
             <button
               onClick={() => setPage((p) => Math.max(1, p - 1))}
               disabled={page <= 1}

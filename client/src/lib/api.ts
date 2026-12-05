@@ -1,4 +1,6 @@
 import axios from 'axios';
+import { Capacitor } from '@capacitor/core';
+import { cachedGetAdapter } from './offline';
 import type {
   Article,
   ArticleFilters,
@@ -15,13 +17,14 @@ import type {
   CreateTopicPayload,
 } from '../types';
 
-const RAILWAY_API_ORIGIN = 'https://knowledge-hub-production-b1d6.up.railway.app';
-const BASE_URL = import.meta.env.VITE_API_URL
-  || (import.meta.env.DEV ? `${RAILWAY_API_ORIGIN}/api/v1` : '/api/v1');
+const KNOWLEDGE_HUB_API_ORIGIN = 'https://adel.tharavad.xyz';
+export const API_BASE_URL = import.meta.env.VITE_API_URL
+  || (import.meta.env.DEV || Capacitor.isNativePlatform() ? `${KNOWLEDGE_HUB_API_ORIGIN}/api/v1` : '/api/v1');
 
 const client = axios.create({
-  baseURL: BASE_URL,
+  baseURL: API_BASE_URL,
   headers: { 'Content-Type': 'application/json' },
+  adapter: cachedGetAdapter(),
 });
 
 // Add API key from localStorage settings if present

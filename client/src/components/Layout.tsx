@@ -1,6 +1,6 @@
 import { Outlet, NavLink, useLocation } from 'react-router-dom';
 import { useState } from 'react';
-import { BookOpen, Menu, MoreHorizontal, Moon, Search, Sun, X } from 'lucide-react';
+import { BookOpen, MoreHorizontal, Moon, Search, Sun } from 'lucide-react';
 import { useTheme } from '../lib/theme';
 import { cn } from '../lib/utils';
 import GlobalSearch from './GlobalSearch';
@@ -9,6 +9,7 @@ const primaryItems = [
   { to: '/', label: 'Today', end: true },
   { to: '/library', label: 'Library' },
   { to: '/articles', label: 'All' },
+  { to: '/stats', label: 'Stats' },
 ];
 
 const moreItems = [
@@ -94,9 +95,6 @@ export default function Layout() {
             {item.label}
           </NavLink>
         ))}
-        <button type="button" className="flex flex-1 justify-center py-2 text-xs text-muted-foreground" onClick={() => setMoreOpen((open) => !open)}>
-          More
-        </button>
       </nav>
 
       {searchOpen && <GlobalSearch onClose={() => setSearchOpen(false)} />}
