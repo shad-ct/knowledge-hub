@@ -15,7 +15,8 @@
 7. [Environment variables](#environment-variables)  
 8. [API usage](#api-usage)  
 9. [Frontend UI](#frontend-ui)  
-10. [License](#license)
+10. [Android APK](#android-apk)
+11. [License](#license)
 
 ---
 
@@ -276,7 +277,35 @@ All UI pages consume the `/api/v1/*` endpoints. Write actions include the `X‑A
 
 ---
 
-## 10. License
+## 10. Android APK
+
+The Android app packages the Knowledge Hub client with Capacitor. Articles, topics, categories, and tags are cached on-device in IndexedDB, so the library stays available offline after its first successful sync. The app syncs at launch, when connectivity returns, every 15 minutes, or when the sync status button is tapped. It requests incremental changes from `/api/v1/sync` and falls back to the activity feed when that endpoint is not available.
+
+<img src="client/public/knowledge-hub-logo.svg" width="160" alt="Knowledge Hub Android app logo">
+
+### Build a debug APK
+
+Requirements: Node.js 22 or newer, JDK 21, and an Android SDK supported by Capacitor 8.
+
+```bash
+cd client
+npm install
+npm run android:sync
+cd android
+./gradlew assembleDebug
+```
+
+The APK is created at `client/android/app/build/outputs/apk/debug/app-debug.apk`. Install it on a connected device with:
+
+```bash
+adb install -r client/android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+Set `VITE_API_URL` before building if the API uses a different base URL. The default is `https://adel.tharavad.xyz/api/v1`. See [client/ANDROID.md](client/ANDROID.md) for more build and sync details.
+
+---
+
+## 11. License
 
 This project is **private** and source‑available. See the root `LICENSE` (or the repository) for details. Use of the `modelcontextprotocol/sdk` dependency follows that library's license.
 
